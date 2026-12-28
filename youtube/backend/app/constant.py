@@ -1,0 +1,2 @@
+EMBEDDING_MODEL_NAME = "BAAI/bge-small-en-v1.5"
+BATCH_SIZE = 32

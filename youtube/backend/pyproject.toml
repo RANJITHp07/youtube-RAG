@@ -1,11 +1,39 @@
 [project]
 name = "backend"
 version = "0.1.0"
-description = "Add your description here"
+description = "Turn YouTube transcripts into timestamped, embedded chunks."
 readme = "README.md"
-requires-python = ">=3.15"
+requires-python = ">=3.12,<3.14"
 dependencies = [
-    "langchain-community>=0.4.2",
-    "pytube>=16.2.1",
-    "youtube-transcript-api>=1.2.6",
+    "langchain-core>=1.0",
+    "langchain-text-splitters>=1.0",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "requests>=2.31",
+    "sentence-transformers>=3.0",
+    "youtube-transcript-api>=1.2.6,<2",
 ]
+
+[dependency-groups]
+dev = [
+    "mypy>=1.10",
+    "pytest>=8",
+    "ruff>=0.6",
+    "types-requests>=2.31",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "PTH", "RUF"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["app", "tests", "main.py"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

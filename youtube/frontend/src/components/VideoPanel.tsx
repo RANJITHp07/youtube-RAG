@@ -1,0 +1,68 @@
+"use client";
+
+import { type FormEvent, useState } from "react";
+
+import { parseVideoId } from "@/lib/youtube";
+
+type Props = {
+  videoId: string | null;
+  startSeconds: number;
+  onLoad: (videoId: string) => void;
+};
+
+export function VideoPanel({ videoId, startSeconds, onLoad }: Props) {
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState("");
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    const id = parseVideoId(url);
+    if (!id) {
+      setError("That isn't a YouTube video link. Copy it from the address bar or the Share button.");
+      return;
+    }
+    setError("");
+    onLoad(id);
+  }
+
+  return (
+    <section className="video-panel" aria-labelledby="video-heading">
+      <h1 id="video-heading">Ask a video anything.</h1>
+
+      <form onSubmit={handleSubmit} noValidate>
+        <label htmlFor="url">YouTube link</label>
+        <div className="field">
+          <input
+            id="url"
+            type="url"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+            placeholder="https://youtu.be/…"
+            aria-invalid={error !== ""}
+            aria-describedby="url-error"
+          />
+          <button type="submit" disabled={!url.trim()}>
+            Load video
+          </button>
+        </div>
+        <p id="url-error" className="error" role="alert">
+          {error}
+        </p>
+      </form>
+
+      <div className="screen">
+        {videoId ? (
+          <iframe
+            key={`${videoId}-${startSeconds}`}
+            src={`https://www.youtube-nocookie.com/embed/${videoId}?start=${startSeconds}${startSeconds ? "&autoplay=1" : ""}`}
+            title="Loaded YouTube video"
+            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
+        ) : (
+          <p>Your video appears here.</p>
+        )}
+      </div>
+    </section>
+  );
+}

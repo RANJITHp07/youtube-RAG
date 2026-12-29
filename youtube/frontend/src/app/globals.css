@@ -1,0 +1,190 @@
+@import "tailwindcss";
+
+:root {
+  --ink: #14213d;
+  --ink-raised: #1f3057;
+  --paper: #f5f7fb;
+  --line: #c9d1e3;
+  --muted: #55617d;
+  --marker: #ffd447;
+  --alert: #a3262a;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font: 1.0625rem/1.5 var(--font-body), system-ui, sans-serif;
+}
+
+h1,
+h2 {
+  font-family: var(--font-display), system-ui, sans-serif;
+  text-wrap: balance;
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  height: 100dvh;
+}
+
+.video-panel,
+.chat-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  min-height: 0;
+  padding: clamp(1.25rem, 4vw, 3.5rem);
+}
+
+.video-panel {
+  background: var(--ink);
+  color: #fff;
+  overflow-y: auto;
+}
+
+h1 {
+  font-size: clamp(2rem, 4vw, 3.25rem);
+  font-weight: 700;
+  line-height: 1.05;
+}
+
+h2 {
+  font-size: 1.5rem;
+  font-weight: 650;
+}
+
+label {
+  display: block;
+  margin-bottom: 0.4rem;
+}
+
+.field {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.field input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+}
+
+.field button {
+  padding: 0.7rem 1.25rem;
+  border-radius: 6px;
+  background: var(--marker);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+button:disabled,
+input:disabled {
+  opacity: 0.55;
+}
+
+:focus-visible {
+  outline: 3px solid #4f7cff;
+  outline-offset: 2px;
+}
+
+.error {
+  min-height: 1.5em;
+  margin-top: 0.4rem;
+  color: #ffb4ab;
+}
+
+.screen {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--ink-raised);
+  color: #b9c4e0;
+}
+
+.screen iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.thread {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1rem;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.empty {
+  max-width: 34rem;
+  color: var(--muted);
+}
+
+.empty ul {
+  margin-top: 1rem;
+}
+
+.empty li + li {
+  margin-top: 0.5rem;
+}
+
+.empty button {
+  color: var(--ink);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--marker);
+  text-decoration-thickness: 0.3em;
+  text-underline-offset: 0.15em;
+}
+
+.message {
+  max-width: 34rem;
+  overflow-wrap: anywhere;
+}
+
+/* A question looks like a highlighted line in a transcript. */
+.message.question p {
+  display: inline;
+  box-decoration-break: clone;
+  background: var(--marker);
+  padding: 0.1em 0.35em;
+  font-weight: 700;
+}
+
+.message.error {
+  color: var(--alert);
+}
+
+.message button {
+  margin: 0.5rem 0.75rem 0 0;
+  font-variant-numeric: tabular-nums;
+  text-decoration: underline;
+}
+
+.pending {
+  color: var(--muted);
+}
+
+@media (max-width: 800px) {
+  .workspace {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+
+  .chat-panel {
+    min-height: 70dvh;
+  }
+}

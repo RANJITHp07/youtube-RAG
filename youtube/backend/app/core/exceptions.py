@@ -19,3 +19,7 @@ class TranscriptFetchError(AppError):
 
 class EmbeddingError(AppError):
     """The embedding model could not be loaded."""
+
+
+class VectorStoreError(AppError):
+    """The vector database could not be reached or rejected an operation."""

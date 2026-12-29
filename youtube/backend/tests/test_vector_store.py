@@ -1,0 +1,73 @@
+"""Runs against a real local Chroma database in a temporary directory."""
+
+from pathlib import Path
+
+import chromadb
+import pytest
+from chromadb.config import Settings as ChromaSettings
+from langchain_core.documents import Document
+
+from app.core.exceptions import VectorStoreError
+from app.core.settings import Settings
+from app.database.vector_store import VectorStore
+
+
+def _settings(path: Path, model: str = "model-a") -> Settings:
+    return Settings(chroma_path=str(path), chroma_host=None, embedding_model=model)
+
+
+def _docs(video_id: str, *texts: str) -> list[Document]:
+    return [
+        Document(page_content=text, metadata={"video_id": video_id, "chunk_index": index})
+        for index, text in enumerate(texts)
+    ]
+
+
+def _stored(path: Path) -> dict[str, str]:
+    """Read back ``{id: text}`` straight from Chroma."""
+    client = chromadb.PersistentClient(
+        path=str(path), settings=ChromaSettings(anonymized_telemetry=False)
+    )
+    rows = client.get_collection("transcripts", embedding_function=None).get()
+    return dict(zip(rows["ids"], rows["documents"] or [], strict=True))
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> VectorStore:
+    return VectorStore.from_settings(_settings(tmp_path))
+
+
+def test_saves_chunks_under_stable_ids(store: VectorStore, tmp_path: Path) -> None:
+    store.replace_video("a", _docs("a", "one", "two"), [[1.0, 0.0], [0.0, 1.0]])
+
+    assert _stored(tmp_path) == {"a:0": "one", "a:1": "two"}
+
+
+def test_reingesting_replaces_chunks_and_keeps_other_videos(
+    store: VectorStore, tmp_path: Path
+) -> None:
+    store.replace_video("a", _docs("a", "one", "two", "three"), [[1.0, 0.0]] * 3)
+    store.replace_video("b", _docs("b", "other"), [[1.0, 0.0]])
+
+    store.replace_video("a", _docs("a", "new"), [[1.0, 0.0]])
+
+    assert _stored(tmp_path) == {"a:0": "new", "b:0": "other"}
+
+
+def test_refuses_collection_built_with_another_model(tmp_path: Path) -> None:
+    VectorStore.from_settings(_settings(tmp_path, "model-a"))
+
+    with pytest.raises(VectorStoreError, match="model-a"):
+        VectorStore.from_settings(_settings(tmp_path, "model-b"))
+
+
+def test_wrong_vector_size_becomes_application_error(store: VectorStore) -> None:
+    store.replace_video("a", _docs("a", "two dims"), [[1.0, 0.0]])
+
+    with pytest.raises(VectorStoreError):
+        store.replace_video("b", _docs("b", "three dims"), [[1.0, 0.0, 0.0]])
+
+
+def test_rejects_mismatched_input(store: VectorStore) -> None:
+    with pytest.raises(ValueError, match="one embedding per document"):
+        store.replace_video("a", _docs("a", "x"), [])

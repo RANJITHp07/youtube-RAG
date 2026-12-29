@@ -1,4 +1,4 @@
-"""Turn one video URL into embedded transcript chunks."""
+"""Turn one video URL into stored transcript chunks."""
 
 import logging
 from dataclasses import dataclass
@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from langchain_core.documents import Document
 
 from app.core.settings import Settings
+from app.database.vector_store import VectorStore
 from app.services.chunking import chunk_transcript
 from app.services.embedding import EmbeddingModel
 from app.services.transcript import fetch_transcript
@@ -22,10 +23,13 @@ class IngestionResult:
     embeddings: list[list[float]]
 
 
-def ingest_video(url: str, settings: Settings, embedder: EmbeddingModel) -> IngestionResult:
+def ingest_video(
+    url: str, settings: Settings, embedder: EmbeddingModel, store: VectorStore
+) -> IngestionResult:
     video_id = parse_video_id(url)
     snippets = fetch_transcript(video_id, settings.transcript_languages)
     documents = chunk_transcript(video_id, snippets, settings.chunk_size, settings.chunk_overlap)
     embeddings = embedder.embed_documents([doc.page_content for doc in documents])
+    store.replace_video(video_id, documents, embeddings)
     logger.info("Ingested video %s into %d chunks", video_id, len(documents))
     return IngestionResult(documents=documents, embeddings=embeddings)

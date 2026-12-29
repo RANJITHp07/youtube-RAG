@@ -14,7 +14,7 @@ def test_model_loads_lazily_and_only_once() -> None:
     loader.assert_not_called()
 
     embedder.embed_documents(["a"])
-    assert embedder.embed_query("b") == [1.0, 0.0]
+    assert embedder.embed_documents(["b"]) == [[1.0, 0.0]]
 
     loader.assert_called_once_with("name")
 

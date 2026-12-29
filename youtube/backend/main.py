@@ -6,30 +6,37 @@ import sys
 
 from app.core.exceptions import AppError
 from app.core.logging import configure_logging
-from app.core.settings import get_settings
+from app.core.settings import Settings, get_settings
+from app.database.vector_store import VectorStore
 from app.services.embedding import EmbeddingModel
 from app.services.ingestion import ingest_video
 
 logger = logging.getLogger(__name__)
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Chunk and embed a YouTube video transcript.")
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Store a YouTube video transcript.")
     parser.add_argument("url", help="YouTube video URL")
-    args = parser.parse_args(argv)
+    return parser.parse_args(argv)
 
+
+def _run(args: argparse.Namespace, settings: Settings) -> None:
+    store = VectorStore.from_settings(settings)
+    embedder = EmbeddingModel(settings.embedding_model, settings.embedding_batch_size)
+    result = ingest_video(args.url, settings, embedder, store)
+    print(f"Stored {len(result.documents)} chunks")
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
     settings = get_settings()
     configure_logging(settings.log_level)
-    embedder = EmbeddingModel(settings.embedding_model, settings.embedding_batch_size)
 
     try:
-        result = ingest_video(args.url, settings, embedder)
+        _run(args, settings)
     except AppError as exc:
         logger.error("%s", exc)
         return 1
-
-    dimensions = len(result.embeddings[0])
-    print(f"{len(result.documents)} chunks, {dimensions}-dimensional embeddings")
     return 0
 
 

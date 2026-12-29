@@ -9,9 +9,6 @@ from app.core.exceptions import EmbeddingError
 
 logger = logging.getLogger(__name__)
 
-# Recommended by the BGE model authors for retrieval queries, not for passages.
-_QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
-
 
 def _load_sentence_transformer(model_name: str) -> Any:
     # Imported here because it pulls in torch, which is slow to import.
@@ -58,6 +55,3 @@ class EmbeddingModel:
         )
         result: list[list[float]] = vectors.tolist()
         return result
-
-    def embed_query(self, query: str) -> list[float]:
-        return self.embed_documents([_QUERY_INSTRUCTION + query])[0]

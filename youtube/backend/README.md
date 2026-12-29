@@ -1,39 +1,37 @@
 # Backend
 
-Turns a YouTube video transcript into timestamped, embedded chunks.
+Stores YouTube video transcripts as embeddings in Chroma.
 
-## Setup
+## Commands
+
+Run `make` in this folder to list them.
 
 ```bash
-uv sync
+make install
 cp .env.example .env   # optional, to change settings
-```
-
-## Run
-
-```bash
-uv run python main.py "https://www.youtube.com/watch?v=VIDEO_ID"
+make ingest URL="https://youtu.be/VIDEO_ID"
+make check             # lint, types, tests
 ```
 
 The first run downloads the embedding model.
 
-## Checks
+## Storage
 
-```bash
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy
-uv run pytest
-```
+Chunks are kept in `data/chroma/`, relative to the directory you run from. Back it up
+to keep the data. Local files suit a single process. When several processes or
+machines need the data, run a Chroma server and set `APP_CHROMA_HOST`.
+
+Changing `APP_EMBEDDING_MODEL` requires a new `APP_CHROMA_COLLECTION`.
 
 ## Layout
 
 | Path | Purpose |
 |---|---|
 | `app/core/` | settings, errors, logging |
+| `app/database/` | Chroma storage |
 | `app/services/` | URL parsing, transcript, chunking, embedding, ingestion |
 | `main.py` | command-line entry point |
 
 ## Not built yet
 
-Vector database storage, HTTP API, background workers, frontend.
+Search, HTTP API, background workers, frontend.

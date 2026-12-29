@@ -20,6 +20,13 @@ class Settings(BaseSettings):
     transcript_languages: tuple[str, ...] = ("en",)
     log_level: str = "INFO"
 
+    # Local directory, used when no server host is set.
+    chroma_path: str = "data/chroma"
+    chroma_host: str | None = None
+    chroma_port: int = Field(default=8000, gt=0, le=65535)
+    chroma_ssl: bool = False
+    chroma_collection: str = "transcripts"
+
     @model_validator(mode="after")
     def _overlap_smaller_than_chunk(self) -> Self:
         if self.chunk_overlap >= self.chunk_size:

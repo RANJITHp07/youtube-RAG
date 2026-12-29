@@ -30,3 +30,6 @@ htmlcov/
 node_modules/
 .next/
 coverage/
+
+# Local vector database
+youtube/backend/data/

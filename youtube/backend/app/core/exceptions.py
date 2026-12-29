@@ -23,3 +23,27 @@ class EmbeddingError(AppError):
 
 class VectorStoreError(AppError):
     """The vector database could not be reached or rejected an operation."""
+
+
+class VideoNotIngestedError(AppError):
+    """The video has no stored chunks to search."""
+
+
+class HistoryError(AppError):
+    """The chat history could not be read or written."""
+
+
+class AnswerError(AppError):
+    """The language model failed to produce an answer."""
+
+
+class AnswerUnavailableError(AppError):
+    """No language model is configured."""
+
+
+class RateLimitError(AppError):
+    """The caller has sent too many requests."""
+
+    def __init__(self, retry_after: int) -> None:
+        super().__init__(f"Rate limit reached, retry in {retry_after}s")
+        self.retry_after = retry_after

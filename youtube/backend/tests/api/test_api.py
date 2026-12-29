@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -26,9 +27,11 @@ def fetch(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 
 @pytest.fixture
-def client(store: Mock, fetch: Mock) -> Iterator[TestClient]:
+def client(store: Mock, fetch: Mock, tmp_path: Path) -> Iterator[TestClient]:
     embedder = Mock(embed_documents=Mock(return_value=[[1.0]]))
-    with TestClient(create_app(Settings(), embedder, store)) as test_client:
+    with TestClient(
+        create_app(Settings(history_path=str(tmp_path / "h.sqlite3")), embedder, store)
+    ) as test_client:
         yield test_client
 
 
@@ -70,3 +73,17 @@ def test_only_listed_origins_are_allowed(client: TestClient) -> None:
 
     assert allowed.headers["access-control-allow-origin"] == "http://localhost:3000"
     assert "access-control-allow-origin" not in other.headers
+
+
+def test_global_limit_covers_every_route_except_health(store: Mock, tmp_path: Path) -> None:
+    settings = Settings(history_path=str(tmp_path / "h.sqlite3"), global_per_minute=1)
+    origin = {"Origin": "http://localhost:3000"}
+    with TestClient(create_app(settings, Mock(), store)) as client:
+        client.get("/api/videos/dQw4w9WgXcQ/history")
+
+        response = client.get("/api/videos/dQw4w9WgXcQ/history", headers=origin)
+
+        assert response.status_code == 429
+        assert int(response.headers["retry-after"]) > 0
+        assert response.headers["access-control-allow-origin"] == origin["Origin"]
+        assert client.get("/health").status_code == 200

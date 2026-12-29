@@ -3,7 +3,7 @@
 import logging
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from typing import Self
+from typing import Any, Self
 
 import chromadb
 import httpx
@@ -112,3 +112,49 @@ class VectorStore:
             # Remove leftovers from an earlier run that produced more chunks.
             self._collection.delete(where=leftovers)
         logger.info("Stored %d chunks for video %s", len(ids), video_id)
+
+    @traceable(
+        name="search_chroma",
+        run_type="retriever",
+        process_inputs=lambda inputs: {"video_id": inputs["video_id"], "limit": inputs["limit"]},
+        process_outputs=lambda result: {"matches": len(result["output"])},
+    )
+    def search(self, video_id: str, embedding: Sequence[float], limit: int) -> list[dict[str, Any]]:
+        """Return the chunks of one video closest to the vector, best first."""
+        vectors: list[Sequence[float] | Sequence[int]] = [embedding]
+        with _storage_errors(f"search video {video_id}"):
+            found = self._collection.query(
+                query_embeddings=vectors,
+                n_results=limit,
+                where={"video_id": video_id},
+                include=["documents", "metadatas", "distances"],
+            )
+        documents = (found["documents"] or [[]])[0]
+        metadatas = (found["metadatas"] or [[]])[0]
+        distances = (found["distances"] or [[]])[0]
+        return [
+            {
+                "text": text,
+                "start_seconds": metadata["start_seconds"],
+                "source": metadata["source"],
+                # Cosine distance to similarity: higher is closer.
+                "score": round(1 - distance, 4),
+            }
+            for text, metadata, distance in zip(documents, metadatas, distances, strict=True)
+        ]
+
+    def get_video(self, video_id: str, limit: int) -> list[dict[str, Any]]:
+        """Return chunks across a whole video in order, evenly thinned to ``limit``."""
+        with _storage_errors(f"read video {video_id}"):
+            found = self._collection.get(
+                where={"video_id": video_id}, include=["documents", "metadatas"]
+            )
+        rows = sorted(
+            zip(found["metadatas"] or [], found["documents"] or [], strict=True),
+            key=lambda row: int(str(row[0]["chunk_index"])),
+        )
+        if len(rows) > limit:
+            rows = [rows[index * len(rows) // limit] for index in range(limit)]
+        return [
+            {"text": text, "start_seconds": metadata["start_seconds"]} for metadata, text in rows
+        ]

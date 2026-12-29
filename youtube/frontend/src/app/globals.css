@@ -124,6 +124,18 @@ input:disabled {
   border: 0;
 }
 
+.chat-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.chat-header button {
+  color: var(--muted);
+  text-decoration: underline;
+}
+
 .thread {
   display: flex;
   flex: 1;
@@ -158,6 +170,11 @@ input:disabled {
 .message {
   max-width: 34rem;
   overflow-wrap: anywhere;
+}
+
+/* Keeps the line breaks and lists in an answer. */
+.message.answer p {
+  white-space: pre-wrap;
 }
 
 /* A question looks like a highlighted line in a transcript. */

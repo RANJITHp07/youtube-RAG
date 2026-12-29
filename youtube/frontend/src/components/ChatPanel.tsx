@@ -2,7 +2,7 @@
 
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
-import { askQuestion, NotConnectedError } from "@/lib/api";
+import { ApiError, askQuestion, clearHistory, getHistory } from "@/lib/api";
 
 type Message = {
   id: number;
@@ -28,10 +28,16 @@ function formatTime(total: number): string {
   return `${minutes}:${seconds}`;
 }
 
+function errorText(error: unknown): string {
+  return error instanceof ApiError ? error.message : "Something went wrong. Try again.";
+}
+
 export function ChatPanel({ videoId, onSeek }: Props) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
+  // Questions wait for the saved ones, so the thread stays in order.
+  const [restoring, setRestoring] = useState(videoId !== null);
   const nextId = useRef(0);
   const end = useRef<HTMLDivElement>(null);
 
@@ -39,13 +45,54 @@ export function ChatPanel({ videoId, onSeek }: Props) {
     end.current?.scrollIntoView({ block: "nearest" });
   }, [messages]);
 
+  // The panel is remounted for each video, so this loads once per video.
+  useEffect(() => {
+    if (!videoId) return;
+    let ignore = false;
+    getHistory(videoId)
+      .then((turns) => {
+        if (ignore) return;
+        setMessages(
+          turns.flatMap((turn): Message[] => [
+            { id: nextId.current++, role: "question", text: turn.question },
+            { id: nextId.current++, role: "answer", text: turn.text, moments: turn.moments },
+          ]),
+        );
+      })
+      .catch((error) => {
+        if (ignore) return;
+        setMessages([{ id: nextId.current++, role: "error", text: errorText(error) }]);
+      })
+      .finally(() => {
+        if (!ignore) setRestoring(false);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [videoId]);
+
+  const busy = pending || restoring;
+
+  async function clear() {
+    if (!videoId || busy) return;
+    setPending(true);
+    try {
+      await clearHistory(videoId);
+      setMessages([]);
+    } catch (error) {
+      add({ role: "error", text: errorText(error) });
+    } finally {
+      setPending(false);
+    }
+  }
+
   function add(message: Omit<Message, "id">) {
     const id = nextId.current++;
     setMessages((current) => [...current, { ...message, id }]);
   }
 
   async function ask(question: string) {
-    if (!videoId || pending || !question.trim()) return;
+    if (!videoId || busy || !question.trim()) return;
     add({ role: "question", text: question.trim() });
     setDraft("");
     setPending(true);
@@ -53,13 +100,7 @@ export function ChatPanel({ videoId, onSeek }: Props) {
       const answer = await askQuestion(videoId, question.trim());
       add({ role: "answer", text: answer.text, moments: answer.moments });
     } catch (error) {
-      add({
-        role: "error",
-        text:
-          error instanceof NotConnectedError
-            ? error.message
-            : "The question didn't go through. Check your connection and ask again.",
-      });
+      add({ role: "error", text: errorText(error) });
     } finally {
       setPending(false);
     }
@@ -72,10 +113,17 @@ export function ChatPanel({ videoId, onSeek }: Props) {
 
   return (
     <section className="chat-panel" aria-labelledby="chat-heading">
-      <h2 id="chat-heading">Questions</h2>
+      <div className="chat-header">
+        <h2 id="chat-heading">Questions</h2>
+        {messages.length > 0 && (
+          <button type="button" disabled={busy} onClick={() => void clear()}>
+            Clear history
+          </button>
+        )}
+      </div>
 
       <div className="thread" role="log" aria-live="polite">
-        {messages.length === 0 && (
+        {messages.length === 0 && !restoring && (
           <div className="empty">
             <p>
               {videoId
@@ -115,10 +163,10 @@ export function ChatPanel({ videoId, onSeek }: Props) {
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           placeholder="Type a question"
-          maxLength={500}
+          maxLength={1000}
           disabled={!videoId}
         />
-        <button type="submit" disabled={!videoId || pending || !draft.trim()}>
+        <button type="submit" disabled={!videoId || busy || !draft.trim()}>
           Ask
         </button>
       </form>

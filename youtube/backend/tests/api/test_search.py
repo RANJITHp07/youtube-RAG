@@ -1,0 +1,116 @@
+from collections.abc import Iterator
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api.main import create_app
+from app.core.exceptions import AnswerError
+from app.core.settings import Settings
+from app.services.answering import Plan
+
+SEARCH = "/api/videos/dQw4w9WgXcQ/search"
+HISTORY = "/api/videos/dQw4w9WgXcQ/history"
+PASSAGE = {"text": "hello", "start_seconds": 3, "source": "link", "score": 0.9}
+
+
+@pytest.fixture
+def store() -> Mock:
+    return Mock(search=Mock(return_value=[PASSAGE]))
+
+
+@pytest.fixture
+def answerer() -> Mock:
+    plan = Plan(standalone_question="hi?", needs_whole_video=False)
+    return Mock(plan=Mock(return_value=plan), answer=Mock(return_value="Hello."))
+
+
+@pytest.fixture
+def client(store: Mock, answerer: Mock, tmp_path: Path) -> Iterator[TestClient]:
+    embedder = Mock(embed_query=Mock(return_value=[1.0]))
+    settings = Settings(
+        history_path=str(tmp_path / "history.sqlite3"),
+        session_cookie_secure=False,
+        search_per_minute=3,
+    )
+    with TestClient(create_app(settings, embedder, store, answerer)) as test_client:
+        yield test_client
+
+
+def test_search_returns_passages_and_remembers_them(client: TestClient) -> None:
+    response = client.post(SEARCH, json={"question": "hi?"})
+
+    assert response.json() == {"answer": "Hello.", "results": [PASSAGE]}
+    turns = client.get(HISTORY).json()["turns"]
+    assert [(t["question"], t["results"]) for t in turns] == [("hi?", [PASSAGE])]
+
+
+def test_each_browser_has_its_own_history(client: TestClient) -> None:
+    client.post(SEARCH, json={"question": "hi?"})
+    other = TestClient(client.app)
+
+    assert other.get(HISTORY).json() == {"turns": []}
+
+
+def test_session_cookie_is_hidden_from_scripts(client: TestClient) -> None:
+    cookie = client.post(SEARCH, json={"question": "hi?"}).headers["set-cookie"].lower()
+
+    assert "httponly" in cookie
+    assert "samesite=lax" in cookie
+
+
+def test_dropping_the_cookie_does_not_reset_the_limit(client: TestClient) -> None:
+    for _ in range(3):
+        client.post(SEARCH, json={"question": "hi?"})
+    client.cookies.clear()
+
+    response = client.post(SEARCH, json={"question": "hi?"})
+
+    assert response.status_code == 429
+    assert int(response.headers["retry-after"]) > 0
+
+
+def test_history_can_be_cleared(client: TestClient) -> None:
+    client.post(SEARCH, json={"question": "hi?"})
+
+    assert client.delete(HISTORY).status_code == 204
+    assert client.get(HISTORY).json() == {"turns": []}
+
+
+def test_unknown_video_is_404(client: TestClient, store: Mock) -> None:
+    store.search.return_value = []
+
+    assert client.post(SEARCH, json={"question": "hi?"}).status_code == 404
+    assert client.get(HISTORY).json() == {"turns": []}
+
+
+@pytest.mark.parametrize("question", ["", "   ", "x" * 1001])
+def test_rejects_bad_question(client: TestClient, question: str) -> None:
+    assert client.post(SEARCH, json={"question": question}).status_code == 422
+
+
+def test_follow_up_receives_the_earlier_turn(client: TestClient, answerer: Mock) -> None:
+    client.post(SEARCH, json={"question": "hi?"})
+    client.post(SEARCH, json={"question": "and then?"})
+
+    turns = answerer.plan.call_args.args[1]
+    assert [(t["question"], t["answer"]) for t in turns] == [("hi?", "Hello.")]
+
+
+def test_summary_reads_the_whole_video(client: TestClient, store: Mock, answerer: Mock) -> None:
+    answerer.plan.return_value = Plan(standalone_question="summary", needs_whole_video=True)
+    store.get_video.return_value = [PASSAGE]
+
+    assert client.post(SEARCH, json={"question": "summarise"}).json()["results"] == []
+    store.search.assert_not_called()
+
+
+def test_model_failure_is_502_and_not_remembered(client: TestClient, answerer: Mock) -> None:
+    answerer.answer.side_effect = AnswerError("secret")
+
+    response = client.post(SEARCH, json={"question": "hi?"})
+
+    assert response.status_code == 502
+    assert "secret" not in response.text
+    assert client.get(HISTORY).json() == {"turns": []}

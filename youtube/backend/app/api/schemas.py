@@ -1,6 +1,8 @@
 """Request and response bodies of the HTTP API."""
 
-from pydantic import BaseModel, Field
+from typing import Annotated
+
+from pydantic import BaseModel, Field, StringConstraints
 
 
 class VideoRequest(BaseModel):
@@ -14,3 +16,32 @@ class VideoResponse(BaseModel):
 
 class ErrorResponse(BaseModel):
     detail: str
+
+
+class SearchRequest(BaseModel):
+    question: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
+    ]
+
+
+class Passage(BaseModel):
+    text: str
+    start_seconds: int
+    source: str
+    score: float
+
+
+class SearchResponse(BaseModel):
+    answer: str
+    results: list[Passage]
+
+
+class Turn(BaseModel):
+    question: str
+    answer: str
+    results: list[Passage]
+    created_at: str
+
+
+class HistoryResponse(BaseModel):
+    turns: list[Turn]

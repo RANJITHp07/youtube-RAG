@@ -16,7 +16,11 @@ def _load_sentence_transformer(model_name: str) -> Any:
     # Imported here because it pulls in torch, which is slow to import.
     from sentence_transformers import SentenceTransformer
 
-    return SentenceTransformer(model_name)
+    model = SentenceTransformer(model_name)
+    # Half precision is much faster on a GPU, but not on a CPU.
+    if model.device.type in ("cuda", "mps"):
+        model.half()
+    return model
 
 
 class EmbeddingModel:
@@ -65,4 +69,19 @@ class EmbeddingModel:
             show_progress_bar=False,
         )
         result: list[list[float]] = vectors.tolist()
+        return result
+
+    @traceable(
+        name="embed_query",
+        run_type="embedding",
+        process_inputs=lambda inputs: {"characters": len(inputs["text"])},
+        process_outputs=lambda vector: {"dimensions": len(vector["output"])},
+    )
+    def embed_query(self, text: str) -> list[float]:
+        """Return the vector for a search question."""
+        # BGE English models retrieve better when the question carries this prefix.
+        if self.model_name.startswith("BAAI/bge-") and "-en" in self.model_name:
+            text = f"Represent this sentence for searching relevant passages: {text}"
+        vectors = self.model.encode([text], normalize_embeddings=True, show_progress_bar=False)
+        result: list[float] = vectors[0].tolist()
         return result

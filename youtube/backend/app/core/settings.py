@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     chunk_overlap: int = Field(default=200, ge=0)
     transcript_languages: tuple[str, ...] = ("en",)
     log_level: str = "INFO"
+    # Web pages allowed to call the API.
+    cors_origins: tuple[str, ...] = ("http://localhost:3000",)
 
     # Local directory, used when no server host is set.
     chroma_path: str = "data/chroma"

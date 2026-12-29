@@ -1,9 +1,6 @@
 .DEFAULT_GOAL := help
 
-# Passed to recipes through the environment, so special characters in a URL are safe.
-export URL
-
-.PHONY: help install ingest format lint typecheck test check
+.PHONY: help install api format lint typecheck test check
 
 help: ## List available commands
 	@awk -F ':.*## ' '/^[a-z]+:.*## / {printf "  make %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -11,9 +8,8 @@ help: ## List available commands
 install: ## Install dependencies
 	uv sync
 
-ingest: ## Store a video: make ingest URL="https://youtu.be/ID"
-	@test -n "$$URL" || { echo 'Usage: make ingest URL="https://youtu.be/ID"'; exit 1; }
-	uv run python main.py "$$URL"
+api: ## Run the API on http://localhost:8000
+	uv run uvicorn app.api.main:create_app --factory --reload --port 8000
 
 format: ## Format code and apply safe lint fixes
 	uv run ruff format .

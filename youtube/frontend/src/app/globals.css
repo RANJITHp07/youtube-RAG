@@ -102,6 +102,11 @@ input:disabled {
   color: #ffb4ab;
 }
 
+.status {
+  min-height: 1.5em;
+  color: #b9c4e0;
+}
+
 .screen {
   display: grid;
   place-items: center;

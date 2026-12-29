@@ -9,5 +9,7 @@ npm run lint
 npm run build
 ```
 
-Questions are not answered yet. `src/lib/api.ts` is the only place to change when the
-backend has an endpoint for them.
+Start the backend first (`make api` in `../backend`). Set `NEXT_PUBLIC_API_URL` if it is not
+on `http://localhost:8000`.
+
+Questions are not answered yet. `src/lib/api.ts` is the only place that calls the backend.

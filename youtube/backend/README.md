@@ -9,7 +9,7 @@ Run `make` in this folder to list them.
 ```bash
 make install
 cp .env.example .env   # optional, to change settings
-make ingest URL="https://youtu.be/VIDEO_ID"
+make api               # http://localhost:8000, docs at /docs
 make check             # lint, types, tests
 ```
 
@@ -27,11 +27,11 @@ Changing `APP_EMBEDDING_MODEL` requires a new `APP_CHROMA_COLLECTION`.
 
 | Path | Purpose |
 |---|---|
+| `app/api/` | HTTP endpoints |
 | `app/core/` | settings, errors, logging |
 | `app/database/` | Chroma storage |
 | `app/services/` | URL parsing, transcript, chunking, embedding, ingestion |
-| `main.py` | command-line entry point |
 
 ## Not built yet
 
-Search, HTTP API, background workers, frontend.
+Search, question answering, background workers, authentication, rate limiting.

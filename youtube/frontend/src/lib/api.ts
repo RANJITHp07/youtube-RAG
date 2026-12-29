@@ -1,5 +1,33 @@
 /** The single place the UI talks to the backend. */
 
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+export type Video = { video_id: string; chunks: number };
+
+/** An error whose message is safe to show to the person using the app. */
+export class ApiError extends Error {}
+
+/** Asks the backend to read and store the transcript of a video. */
+export async function addVideo(url: string): Promise<Video> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/api/videos`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+  } catch {
+    throw new ApiError("Couldn't reach the server. Check that the backend is running.");
+  }
+
+  const body = await response.json().catch(() => null);
+  if (!response.ok || !body) {
+    const detail = typeof body?.detail === "string" ? body.detail : null;
+    throw new ApiError(detail ?? "The video couldn't be saved. Try again.");
+  }
+  return body as Video;
+}
+
 export type Answer = {
   text: string;
   /** Moments in the video that support the answer, in seconds. */
@@ -8,7 +36,7 @@ export type Answer = {
 
 export class NotConnectedError extends Error {
   constructor() {
-    super("Answers aren't available yet because the backend isn't connected.");
+    super("Answering questions isn't available yet.");
     this.name = "NotConnectedError";
   }
 }

@@ -4,13 +4,20 @@ import { type FormEvent, useState } from "react";
 
 import { parseVideoId } from "@/lib/youtube";
 
+export type Status =
+  | { state: "idle" }
+  | { state: "saving" }
+  | { state: "saved"; chunks: number }
+  | { state: "failed"; message: string };
+
 type Props = {
+  status: Status;
   videoId: string | null;
   startSeconds: number;
-  onLoad: (videoId: string) => void;
+  onLoad: (videoId: string, url: string) => void;
 };
 
-export function VideoPanel({ videoId, startSeconds, onLoad }: Props) {
+export function VideoPanel({ videoId, startSeconds, status, onLoad }: Props) {
   const [url, setUrl] = useState("");
   const [error, setError] = useState("");
 
@@ -22,7 +29,7 @@ export function VideoPanel({ videoId, startSeconds, onLoad }: Props) {
       return;
     }
     setError("");
-    onLoad(id);
+    onLoad(id, url.trim());
   }
 
   return (
@@ -41,7 +48,7 @@ export function VideoPanel({ videoId, startSeconds, onLoad }: Props) {
             aria-invalid={error !== ""}
             aria-describedby="url-error"
           />
-          <button type="submit" disabled={!url.trim()}>
+          <button type="submit" disabled={!url.trim() || status.state === "saving"}>
             Load video
           </button>
         </div>
@@ -49,6 +56,12 @@ export function VideoPanel({ videoId, startSeconds, onLoad }: Props) {
           {error}
         </p>
       </form>
+
+      <p className={status.state === "failed" ? "error" : "status"} role="status">
+        {status.state === "saving" && "Reading the transcript…"}
+        {status.state === "saved" && `Transcript saved in ${status.chunks} parts.`}
+        {status.state === "failed" && status.message}
+      </p>
 
       <div className="screen">
         {videoId ? (

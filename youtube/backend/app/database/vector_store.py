@@ -12,6 +12,7 @@ from chromadb.base_types import LiteralValue, LogicalOperator, Where, WhereOpera
 from chromadb.config import Settings as ChromaSettings
 from chromadb.errors import ChromaError
 from langchain_core.documents import Document
+from langsmith import traceable
 
 from app.core.exceptions import VectorStoreError
 from app.core.settings import Settings
@@ -70,6 +71,13 @@ class VectorStore:
                 )
         return cls(client, settings.chroma_collection, settings.embedding_model)
 
+    @traceable(
+        name="save_to_chroma",
+        process_inputs=lambda inputs: {
+            "video_id": inputs["video_id"],
+            "chunks": len(inputs["documents"]),
+        },
+    )
     def replace_video(
         self,
         video_id: str,

@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from langsmith import traceable
 from requests import RequestException
 from youtube_transcript_api import (
     CouldNotRetrieveTranscript,
@@ -21,6 +22,11 @@ class Snippet:
     start: float
 
 
+@traceable(
+    name="fetch_transcript",
+    process_inputs=lambda inputs: {"video_id": inputs["video_id"]},
+    process_outputs=lambda snippets: {"snippets": len(snippets)},
+)
 def fetch_transcript(
     video_id: str,
     languages: Sequence[str],

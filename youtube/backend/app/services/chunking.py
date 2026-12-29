@@ -5,6 +5,7 @@ from collections.abc import Sequence
 
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langsmith import traceable
 
 from app.services.transcript import Snippet
 
@@ -12,6 +13,19 @@ from app.services.transcript import Snippet
 _SEPARATORS = [". ", "? ", "! ", " ", ""]
 
 
+@traceable(
+    name="chunk_transcript",
+    process_inputs=lambda inputs: {
+        key: inputs[key] for key in ("video_id", "chunk_size", "chunk_overlap")
+    },
+    # Sizes and timestamps only, so transcript text is not sent.
+    process_outputs=lambda documents: {
+        "chunks": [
+            {"start_seconds": d.metadata["start_seconds"], "characters": len(d.page_content)}
+            for d in documents
+        ]
+    },
+)
 def chunk_transcript(
     video_id: str,
     snippets: Sequence[Snippet],

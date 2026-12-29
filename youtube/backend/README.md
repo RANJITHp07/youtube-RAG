@@ -15,6 +15,11 @@ make check             # lint, types, tests
 
 The first run downloads the embedding model.
 
+## Tracing
+
+To see each ingest step in LangSmith, set `LANGSMITH_TRACING=true` and your
+`LANGSMITH_API_KEY` in `.env`, then restart `make api`.
+
 ## Storage
 
 Chunks are kept in `data/chroma/`, relative to the directory you run from. Back it up

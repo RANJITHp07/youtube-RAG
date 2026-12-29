@@ -5,6 +5,8 @@ import threading
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from langsmith import traceable
+
 from app.core.exceptions import EmbeddingError
 
 logger = logging.getLogger(__name__)
@@ -43,6 +45,15 @@ class EmbeddingModel:
                     raise EmbeddingError(f"Could not load model {self.model_name!r}") from exc
         return self._model
 
+    @traceable(
+        name="embed_documents",
+        run_type="embedding",
+        process_inputs=lambda inputs: {"texts": len(inputs["texts"])},
+        process_outputs=lambda vectors: {
+            "vectors": len(vectors),
+            "dimensions": len(vectors[0]) if vectors else 0,
+        },
+    )
     def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
         """Return one unit-length vector per text."""
         if not texts:

@@ -4,6 +4,7 @@ import logging
 from dataclasses import dataclass
 
 from langchain_core.documents import Document
+from langsmith import traceable
 
 from app.core.settings import Settings
 from app.database.vector_store import VectorStore
@@ -23,6 +24,11 @@ class IngestionResult:
     embeddings: list[list[float]]
 
 
+@traceable(
+    name="ingest_video",
+    process_inputs=lambda inputs: {"url": inputs["url"]},
+    process_outputs=lambda result: {"chunks": len(result.documents)},
+)
 def ingest_video(
     url: str, settings: Settings, embedder: EmbeddingModel, store: VectorStore
 ) -> IngestionResult:

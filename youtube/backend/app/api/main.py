@@ -4,6 +4,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -47,6 +48,9 @@ def create_app(
     store: VectorStore | None = None,
 ) -> FastAPI:
     """Build the application. Arguments exist so tests can supply their own."""
+    if settings is None:
+        # LangSmith reads os.environ, which Settings does not fill from .env.
+        load_dotenv()
     settings = settings or get_settings()
     configure_logging(settings.log_level)
 

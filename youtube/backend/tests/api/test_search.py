@@ -239,3 +239,10 @@ def test_slow_summary_is_finished_for_the_next_request(
 
     assert client.post(SEARCH, json={"question": "summarise"}).status_code == 200
     answerer.summarize.assert_called_once()
+
+
+def test_unsaved_video_costs_no_model_call(client: TestClient, store: Mock, answerer: Mock) -> None:
+    store.has_video.return_value = False
+
+    assert client.post(SEARCH, json={"question": "hi?"}).status_code == 404
+    answerer.plan.assert_not_called()

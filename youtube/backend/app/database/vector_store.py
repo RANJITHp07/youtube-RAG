@@ -205,6 +205,11 @@ class VectorStore:
             for text, metadata, distance in zip(documents, metadatas, distances, strict=True)
         }
 
+    def has_video(self, video_id: str) -> bool:
+        with _storage_errors(f"read video {video_id}"):
+            found = self._collection.get(where={"video_id": video_id}, limit=1, include=[])
+        return bool(found["ids"])
+
     def get_video(self, video_id: str) -> list[dict[str, Any]]:
         """Return every chunk of one video, in order."""
         with _storage_errors(f"read video {video_id}"):

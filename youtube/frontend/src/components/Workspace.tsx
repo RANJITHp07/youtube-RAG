@@ -41,7 +41,12 @@ export function Workspace() {
         onLoad={load}
       />
       {/* The key clears the conversation when a different video is loaded. */}
-      <ChatPanel key={videoId ?? "none"} videoId={videoId} onSeek={setStartSeconds} />
+      <ChatPanel
+        key={videoId ?? "none"}
+        videoId={videoId}
+        ready={status.state === "saved"}
+        onSeek={setStartSeconds}
+      />
     </main>
   );
 }

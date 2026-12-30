@@ -104,3 +104,10 @@ def test_indexes_videos_stored_without_keywords(store: VectorStore, tmp_path: Pa
     found = reopened.keyword_search("a", "zyntra", [1.0, 0.0], 10)
 
     assert [passage["text"] for passage in found] == ["zyntra"]
+
+
+def test_knows_which_videos_are_saved(store: VectorStore) -> None:
+    store.replace_video("a", _docs("a", "one"), [[1.0, 0.0]])
+
+    assert store.has_video("a")
+    assert not store.has_video("b")

@@ -42,7 +42,8 @@ class _Lookup:
         "video_id": inputs["video_id"],
         "question": inputs["question"],
     },
-    process_outputs=lambda result: {"passages": len(result.passages)},
+    # The result is None when the lookup raised.
+    process_outputs=lambda result: {"passages": len(result.passages) if result else 0},
 )
 def _look_up(
     video_id: str,
@@ -57,6 +58,9 @@ def _look_up(
     summaries: Summaries,
     deadline: Deadline,
 ) -> _Lookup:
+    # Checked first, so a question about an unsaved video costs no model call.
+    if not store.has_video(video_id):
+        raise VideoNotIngestedError(f"No chunks stored for video {video_id}")
     turns = history.list(session_id, video_id, limit=settings.history_context_turns)
     plan = deadline.run(lambda: answerer.plan(question, turns))
 

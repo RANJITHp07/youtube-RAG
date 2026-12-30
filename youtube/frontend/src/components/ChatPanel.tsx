@@ -13,6 +13,8 @@ type Message = {
 
 type Props = {
   videoId: string | null;
+  // False until the backend has saved the transcript.
+  ready: boolean;
   onSeek: (seconds: number) => void;
 };
 
@@ -32,7 +34,7 @@ function errorText(error: unknown): string {
   return error instanceof ApiError ? error.message : "Something went wrong. Try again.";
 }
 
-export function ChatPanel({ videoId, onSeek }: Props) {
+export function ChatPanel({ videoId, ready, onSeek }: Props) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
@@ -94,7 +96,7 @@ export function ChatPanel({ videoId, onSeek }: Props) {
   }
 
   async function ask(question: string) {
-    if (!videoId || busy || !question.trim()) return;
+    if (!videoId || !ready || busy || !question.trim()) return;
     add({ role: "question", text: question.trim() });
     setDraft("");
     setPending(true);
@@ -137,11 +139,13 @@ export function ChatPanel({ videoId, onSeek }: Props) {
         {messages.length === 0 && !restoring && (
           <div className="empty">
             <p>
-              {videoId
-                ? "Ask about anything said in the video, or start with one of these."
-                : "Load a video to start asking questions about it."}
+              {!videoId
+                ? "Load a video to start asking questions about it."
+                : ready
+                  ? "Ask about anything said in the video, or start with one of these."
+                  : "You can ask questions once the transcript is saved."}
             </p>
-            {videoId && (
+            {ready && (
               <ul>
                 {STARTERS.map((starter) => (
                   <li key={starter}>
@@ -175,9 +179,9 @@ export function ChatPanel({ videoId, onSeek }: Props) {
           onChange={(event) => setDraft(event.target.value)}
           placeholder="Type a question"
           maxLength={1000}
-          disabled={!videoId}
+          disabled={!ready}
         />
-        <button type="submit" disabled={!videoId || busy || !draft.trim()}>
+        <button type="submit" disabled={!ready || busy || !draft.trim()}>
           Ask
         </button>
       </form>

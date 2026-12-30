@@ -82,3 +82,15 @@ Changing `APP_EMBEDDING_MODEL` requires a new `APP_CHROMA_COLLECTION`.
 ## Not built yet
 
 Background workers, user accounts.
+
+## Docker
+
+From the folder above, with `GOOGLE_API_KEY` set in `backend/.env`:
+
+```bash
+docker compose up --build
+```
+
+Open http://localhost:3000. Data and the downloaded embedding model are kept in the
+`api-data` volume, so add your videos again inside Docker. Both ports listen on this
+machine only.

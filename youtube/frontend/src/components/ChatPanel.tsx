@@ -36,6 +36,8 @@ export function ChatPanel({ videoId, onSeek }: Props) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
+  // True once the first words of the current answer are on screen.
+  const [writing, setWriting] = useState(false);
   // Questions wait for the saved ones, so the thread stays in order.
   const [restoring, setRestoring] = useState(videoId !== null);
   const nextId = useRef(0);
@@ -97,12 +99,21 @@ export function ChatPanel({ videoId, onSeek }: Props) {
     setDraft("");
     setPending(true);
     try {
-      const answer = await askQuestion(videoId, question.trim());
-      add({ role: "answer", text: answer.text, moments: answer.moments });
+      const id = nextId.current++;
+      await askQuestion(videoId, question.trim(), (answer) => {
+        setWriting(true);
+        const message: Message = { id, role: "answer", ...answer };
+        setMessages((current) =>
+          current.some((item) => item.id === id)
+            ? current.map((item) => (item.id === id ? message : item))
+            : [...current, message],
+        );
+      });
     } catch (error) {
       add({ role: "error", text: errorText(error) });
     } finally {
       setPending(false);
+      setWriting(false);
     }
   }
 
@@ -153,7 +164,7 @@ export function ChatPanel({ videoId, onSeek }: Props) {
             ))}
           </div>
         ))}
-        {pending && <p className="pending">Looking through the video…</p>}
+        {pending && !writing && <p className="pending">Looking through the video…</p>}
         <div ref={end} />
       </div>
 

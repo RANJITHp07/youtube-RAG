@@ -48,6 +48,32 @@ def test_model_failure_becomes_answer_error() -> None:
         Answerer(llm).plan("Hi?", [])
 
 
+def test_overloaded_model_falls_back() -> None:
+    busy = Mock(side_effect=RuntimeError("503 UNAVAILABLE"))
+    llm = Mock()
+    llm.with_structured_output.return_value = RunnableLambda(busy)
+
+    plan = Answerer(llm, FakeLLM(responses=["unused"], seen=[])).plan("Hi?", [])
+
+    assert plan.standalone_question == "What did Ada say?"
+    busy.assert_called_once()
+
+
+def test_streams_pieces_and_falls_back_before_the_first() -> None:
+    def busy(_: object) -> str:
+        raise RuntimeError("503 UNAVAILABLE")
+
+    llm = Mock()
+    llm.with_structured_output.return_value = RunnableLambda(busy)
+    llm.with_fallbacks = RunnableLambda(busy).with_fallbacks
+    answerer = Answerer(llm, FakeLLM(responses=["At 1:05."], seen=[]))
+
+    pieces = list(answerer.stream("When?", PASSAGES, TURNS))
+
+    assert len(pieces) > 1
+    assert "".join(pieces) == "At 1:05."
+
+
 def test_without_a_key_search_is_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GOOGLE_API_KEY", "")
     answerer = Answerer.from_settings(Settings())

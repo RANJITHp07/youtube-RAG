@@ -1,5 +1,8 @@
 """Run one chat turn: recall, look up, answer, remember."""
 
+import hashlib
+import json
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -24,12 +27,43 @@ class SearchResult:
     passages: list[dict[str, Any]]
 
 
+@dataclass(frozen=True, slots=True)
+class _Lookup:
+    """What the model needs to answer one question."""
+
+    turns: list[dict[str, Any]]
+    # Shown to the user as evidence.
+    passages: list[dict[str, Any]]
+    # Given to the model.
+    context: list[dict[str, Any]]
+
+
+def _summary(
+    video_id: str,
+    chunks: list[dict[str, Any]],
+    history: ChatHistory,
+    answerer: Answerer,
+) -> str:
+    """Return the saved summary of a video, writing it on first use."""
+    # Adding the video again changes the chunks, which makes the old summary unused.
+    source_hash = hashlib.sha256(json.dumps(chunks, sort_keys=True).encode()).hexdigest()
+    summary = history.get_summary(video_id, source_hash)
+    if summary is None:
+        summary = answerer.summarize(chunks)
+        history.save_summary(video_id, source_hash, summary)
+    return summary
+
+
+# Both kinds of answer pass through here. The question is traced; the session is not.
 @traceable(
     name="answer_question",
-    process_inputs=lambda inputs: {"video_id": inputs["video_id"]},
+    process_inputs=lambda inputs: {
+        "video_id": inputs["video_id"],
+        "question": inputs["question"],
+    },
     process_outputs=lambda result: {"passages": len(result.passages)},
 )
-def answer_question(
+def _look_up(
     video_id: str,
     session_id: str,
     question: str,
@@ -39,13 +73,16 @@ def answer_question(
     store: VectorStore,
     history: ChatHistory,
     answerer: Answerer,
-) -> SearchResult:
+) -> _Lookup:
     turns = history.list(session_id, video_id, limit=settings.history_context_turns)
     plan = answerer.plan(question, turns)
 
     if plan.needs_whole_video:
         passages: list[dict[str, Any]] = []
         context = store.get_video(video_id, settings.max_context_chunks)
+        if context:
+            summary = _summary(video_id, context, history, answerer)
+            context = [{"text": f"Notes on the whole video:\n{summary}"}]
     else:
         vector = embedder.embed_query(plan.standalone_question)
         if settings.hybrid_search:
@@ -58,7 +95,67 @@ def answer_question(
         context = passages
     if not context:
         raise VideoNotIngestedError(f"No chunks stored for video {video_id}")
+    return _Lookup(turns=turns, passages=passages, context=context)
 
-    answer = answerer.answer(question, context, turns)
-    history.add(session_id, video_id, question, answer, passages)
-    return SearchResult(answer=answer, passages=passages)
+
+def answer_question(
+    video_id: str,
+    session_id: str,
+    question: str,
+    *,
+    settings: Settings,
+    embedder: EmbeddingModel,
+    store: VectorStore,
+    history: ChatHistory,
+    answerer: Answerer,
+) -> SearchResult:
+    found = _look_up(
+        video_id,
+        session_id,
+        question,
+        settings=settings,
+        embedder=embedder,
+        store=store,
+        history=history,
+        answerer=answerer,
+    )
+    answer = answerer.answer(question, found.context, found.turns)
+    history.add(session_id, video_id, question, answer, found.passages)
+    return SearchResult(answer=answer, passages=found.passages)
+
+
+def stream_answer(
+    video_id: str,
+    session_id: str,
+    question: str,
+    *,
+    settings: Settings,
+    embedder: EmbeddingModel,
+    store: VectorStore,
+    history: ChatHistory,
+    answerer: Answerer,
+) -> tuple[list[dict[str, Any]], Iterator[str]]:
+    """Look up now, and return the passages with the answer still to be written.
+
+    Lookup errors are raised here, before anything is sent. The turn is remembered
+    only once the whole answer has been read.
+    """
+    found = _look_up(
+        video_id,
+        session_id,
+        question,
+        settings=settings,
+        embedder=embedder,
+        store=store,
+        history=history,
+        answerer=answerer,
+    )
+
+    def pieces() -> Iterator[str]:
+        written = []
+        for piece in answerer.stream(question, found.context, found.turns):
+            written.append(piece)
+            yield piece
+        history.add(session_id, video_id, question, "".join(written), found.passages)
+
+    return found.passages, pieces()

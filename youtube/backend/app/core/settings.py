@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     # Read without the APP_ prefix, under the name Google's tools use.
     google_api_key: SecretStr | None = Field(default=None, validation_alias="GOOGLE_API_KEY")
     llm_model: str = "gemini-3.8-flash"
+    # Tried when the main model fails, for example when it is overloaded. Empty turns it off.
+    llm_fallback_model: str = "gemini-3.1-flash-lite"
     llm_timeout_seconds: float = Field(default=30, gt=0)
     # Earlier turns given to the model as memory.
     history_context_turns: int = Field(default=6, ge=1, le=50)

@@ -13,7 +13,12 @@ from app.database.vector_store import VectorStore
 
 
 def _settings(path: Path, model: str = "model-a") -> Settings:
-    return Settings(chroma_path=str(path), chroma_host=None, embedding_model=model)
+    return Settings(
+        chroma_path=str(path),
+        chroma_host=None,
+        chroma_collection="transcripts",
+        embedding_model=model,
+    )
 
 
 def _docs(video_id: str, *texts: str) -> list[Document]:

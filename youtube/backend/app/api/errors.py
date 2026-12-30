@@ -35,8 +35,13 @@ _ERRORS: dict[type[Exception], tuple[int, str]] = {
 }
 
 
+def describe(exc: Exception) -> tuple[int, str]:
+    """Return the status and the message that are safe to send for an error."""
+    return _ERRORS.get(type(exc), (500, "Something went wrong."))
+
+
 def handle_app_error(request: Request, exc: Exception) -> JSONResponse:
-    status_code, detail = _ERRORS.get(type(exc), (500, "Something went wrong."))
+    status_code, detail = describe(exc)
     level = logging.ERROR if status_code >= 500 else logging.INFO
     logger.log(level, "%s %s failed: %s", request.method, request.url.path, exc)
     headers = {"Retry-After": str(exc.retry_after)} if isinstance(exc, RateLimitError) else None

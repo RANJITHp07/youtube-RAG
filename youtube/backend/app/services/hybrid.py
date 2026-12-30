@@ -6,8 +6,11 @@ from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
+# Indian scripts write vowels as marks, which \w leaves out. These are their Unicode blocks,
+# without the danda punctuation, plus the joiners used inside Malayalam words.
+_LETTER = r"[\w\u0900-\u0963\u0966-\u0D7F\u200C\u200D]"
 # Keeps codes and versions such as ERR_404, 0x80070005, gpt-4 and 3.12 whole.
-_WORD = re.compile(r"\w+(?:[.-]\w+)*")
+_WORD = re.compile(rf"{_LETTER}+(?:[.-]{_LETTER}+)*")
 # Question words that would otherwise make almost every chunk a keyword match.
 _STOPWORDS = frozenset(
     """

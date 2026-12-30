@@ -7,22 +7,30 @@ export type Video = { video_id: string; chunks: number };
 /** An error whose message is safe to show to the person using the app. */
 export class ApiError extends Error {}
 
-/** Calls the backend, turning every failure into an ApiError. */
-async function request(path: string, init: RequestInit, fallback: string): Promise<unknown> {
+const UNREACHABLE = "Couldn't reach the server. Check that the backend is running.";
+
+/** Calls the backend, turning a failure to connect or an error status into an ApiError. */
+async function send(path: string, init: RequestInit, fallback: string): Promise<Response> {
   let response: Response;
   try {
     // The session cookie is what ties chat history to this browser.
     response = await fetch(`${API_URL}${path}`, { ...init, credentials: "include" });
   } catch {
-    throw new ApiError("Couldn't reach the server. Check that the backend is running.");
+    throw new ApiError(UNREACHABLE);
   }
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new ApiError(typeof body?.detail === "string" ? body.detail : fallback);
+  }
+  return response;
+}
+
+async function request(path: string, init: RequestInit, fallback: string): Promise<unknown> {
+  const response = await send(path, init, fallback);
   if (response.status === 204) return null;
 
   const body = await response.json().catch(() => null);
-  if (!response.ok || !body) {
-    const detail = typeof body?.detail === "string" ? body.detail : null;
-    throw new ApiError(detail ?? fallback);
-  }
+  if (!body) throw new ApiError(fallback);
   return body;
 }
 
@@ -59,13 +67,50 @@ function toAnswer(answer: string, results: Passage[]): Answer {
   return { text: answer, moments: moments.sort((a, b) => a - b) };
 }
 
-export async function askQuestion(videoId: string, question: string): Promise<Answer> {
-  const body = (await request(
-    `/api/videos/${videoId}/search`,
+type StreamEvent =
+  | { type: "results"; results: Passage[] }
+  | { type: "text"; text: string }
+  | { type: "error"; detail: string }
+  | { type: "done" };
+
+/** Asks a question, calling `onAnswer` with the answer so far each time it grows. */
+export async function askQuestion(
+  videoId: string,
+  question: string,
+  onAnswer: (answer: Answer) => void,
+): Promise<void> {
+  const failed = "The question didn't go through. Try again.";
+  const response = await send(
+    `/api/videos/${videoId}/search/stream`,
     postJson({ question }),
-    "The question didn't go through. Try again.",
-  )) as { answer: string; results: Passage[] };
-  return toAnswer(body.answer, body.results);
+    failed,
+  );
+  if (!response.body) throw new ApiError(failed);
+
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  let text = "";
+  let results: Passage[] = [];
+  for (;;) {
+    const { value, done } = await reader.read().catch(() => {
+      throw new ApiError("The connection dropped. Ask again.");
+    });
+    // The stream must end with a "done" line, or the answer is cut short.
+    if (done) throw new ApiError("The answer was cut off. Ask again.");
+
+    const lines = (buffer + value).split("\n");
+    buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      const event = JSON.parse(line) as StreamEvent;
+      if (event.type === "done") return;
+      if (event.type === "error") throw new ApiError(event.detail);
+      if (event.type === "results") results = event.results;
+      if (event.type === "text") {
+        text += event.text;
+        onAnswer(toAnswer(text, results));
+      }
+    }
+  }
 }
 
 /** Earlier questions this browser asked about a video, oldest first. */

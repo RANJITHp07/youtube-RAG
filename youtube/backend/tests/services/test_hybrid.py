@@ -19,6 +19,13 @@ def test_keeps_codes_whole() -> None:
     assert keyword_ranking("0x80070005", texts) == [2]
 
 
+def test_keeps_indian_language_words_whole() -> None:
+    texts = ["ഇത് മലയാളം വീഡിയോ ആണ്", "മലയ പർവ്വതം"]
+
+    assert keyword_ranking("മലയാളം", texts) == [0]
+    assert keyword_ranking("हिन्दी।", ["यह हिन्दी है"]) == [0]
+
+
 def test_ignores_question_words() -> None:
     assert keyword_ranking("what is it about?", ["what it is", "about the video"]) == []
 

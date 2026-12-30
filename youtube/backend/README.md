@@ -20,13 +20,16 @@ The first run downloads the embedding model.
 | Request | Purpose |
 |---|---|
 | `POST /api/videos/{video_id}/search` with `{"question": "..."}` | an answer, plus matching passages with timestamps |
+| `POST /api/videos/{video_id}/search/stream`, same body | the same, sent as it is written: one JSON object per line |
 | `GET /api/videos/{video_id}/history` | your earlier questions and answers |
 | `DELETE /api/videos/{video_id}/history` | forget them |
 
 Search uses LangChain with Gemini. Set `GOOGLE_API_KEY` in `.env`; change the model
-with `APP_LLM_MODEL`. Without a key, search answers 503 and the rest of the API works.
-The last 6 turns are given to the model, so follow-up questions work. Questions and
-transcript text go to Google, but not to LangSmith.
+with `APP_LLM_MODEL`; `APP_LLM_FALLBACK_MODEL` is used when it fails or is overloaded. Without a key, search answers 503 and the rest of the API works.
+Questions about the whole video use detailed notes, written on the first such question and
+saved in the history database. The last 6 turns are given to the model, so follow-up questions work. Questions and
+transcript text go to Google. With LangSmith tracing on, each question is also sent to
+LangSmith; transcript text and answers are not.
 
 Search matches by meaning and by exact words (BM25), merged with Reciprocal Rank Fusion,
 so names and error codes are found. A passage `score` is still the similarity of meaning,

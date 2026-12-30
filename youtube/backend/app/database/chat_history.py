@@ -24,6 +24,11 @@ CREATE TABLE IF NOT EXISTS session_turns (
 );
 CREATE INDEX IF NOT EXISTS session_turns_by_chat ON session_turns (session_id, video_id, id);
 CREATE INDEX IF NOT EXISTS session_turns_by_age ON session_turns (created_at);
+CREATE TABLE IF NOT EXISTS video_summaries (
+    video_id TEXT PRIMARY KEY,
+    source_hash TEXT NOT NULL,
+    summary TEXT NOT NULL
+);
 """
 
 _SAME_CHAT = "session_id = ? AND video_id = ?"
@@ -95,6 +100,24 @@ class ChatHistory:
             }
             for question, answer, results, created_at in reversed(rows)
         ]
+
+    def get_summary(self, video_id: str, source_hash: str) -> str | None:
+        """Return the saved summary of a video, unless its transcript has changed since."""
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT summary FROM video_summaries WHERE video_id = ? AND source_hash = ?",
+                (video_id, source_hash),
+            ).fetchone()
+        return str(row[0]) if row else None
+
+    def save_summary(self, video_id: str, source_hash: str, summary: str) -> None:
+        """Store the summary of a video. It is shared by every session."""
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT OR REPLACE INTO video_summaries (video_id, source_hash, summary) "
+                "VALUES (?, ?, ?)",
+                (video_id, source_hash, summary),
+            )
 
     def clear(self, session_id: str, video_id: str) -> None:
         with self._connect() as connection:

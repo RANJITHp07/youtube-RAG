@@ -1,8 +1,12 @@
 """HTTP endpoints."""
 
-from typing import Annotated
+import json
+import logging
+from collections.abc import Iterator
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Path, status
+from fastapi import APIRouter, Depends, Path, Response, status
+from fastapi.responses import StreamingResponse
 
 from app.api.dependencies import (
     get_answerer,
@@ -14,6 +18,7 @@ from app.api.dependencies import (
     limit_ingest,
     limit_search,
 )
+from app.api.errors import describe
 from app.api.schemas import (
     ErrorResponse,
     HistoryResponse,
@@ -22,16 +27,35 @@ from app.api.schemas import (
     VideoRequest,
     VideoResponse,
 )
+from app.core.exceptions import AppError
 from app.core.settings import Settings
 from app.database.chat_history import ChatHistory
 from app.database.vector_store import VectorStore
 from app.services.answering import Answerer
 from app.services.embedding import EmbeddingModel
 from app.services.ingestion import ingest_video
-from app.services.search import answer_question
+from app.services.search import answer_question, stream_answer
 from app.services.youtube_url import parse_video_id
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
+
+
+def _line(event: dict[str, Any]) -> str:
+    return json.dumps(event, ensure_ascii=False) + "\n"
+
+
+def _events(passages: list[dict[str, Any]], pieces: Iterator[str]) -> Iterator[str]:
+    yield _line({"type": "results", "results": passages})
+    try:
+        for piece in pieces:
+            yield _line({"type": "text", "text": piece})
+    except AppError as exc:
+        # The status is already sent, so the failure travels in the body.
+        logger.error("Streaming an answer failed: %s", exc)
+        yield _line({"type": "error", "detail": describe(exc)[1]})
+    else:
+        yield _line({"type": "done"})
 
 
 VideoId = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{11}$")]
@@ -88,6 +112,42 @@ def ask_video(
         answerer=answerer,
     )
     return SearchResponse.model_validate({"answer": result.answer, "results": result.passages})
+
+
+@router.post(
+    "/api/videos/{video_id}/search/stream",
+    dependencies=[Depends(limit_search)],
+    response_class=StreamingResponse,
+    responses={code: {"model": ErrorResponse} for code in (404, 429, 502, 503)},
+)
+def ask_video_streaming(
+    video_id: VideoId,
+    body: SearchRequest,
+    response: Response,
+    session_id: SessionId,
+    settings: Annotated[Settings, Depends(get_settings_)],
+    embedder: Annotated[EmbeddingModel, Depends(get_embedder)],
+    store: Annotated[VectorStore, Depends(get_store)],
+    history: Annotated[ChatHistory, Depends(get_history)],
+    answerer: Annotated[Answerer, Depends(get_answerer)],
+) -> StreamingResponse:
+    """Like search, but send the answer as it is written, one JSON object per line."""
+    passages, pieces = stream_answer(
+        video_id,
+        session_id,
+        body.question,
+        settings=settings,
+        embedder=embedder,
+        store=store,
+        history=history,
+        answerer=answerer,
+    )
+    stream = StreamingResponse(_events(passages, pieces), media_type="application/x-ndjson")
+    # A returned response does not get the session cookie by itself.
+    stream.raw_headers.extend(
+        header for header in response.raw_headers if header[0] == b"set-cookie"
+    )
+    return stream
 
 
 @router.get("/api/videos/{video_id}/history", responses={503: {"model": ErrorResponse}})

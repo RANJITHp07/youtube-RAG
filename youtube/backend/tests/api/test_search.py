@@ -1,3 +1,4 @@
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import Mock
@@ -98,9 +99,30 @@ def test_follow_up_receives_the_earlier_turn(client: TestClient, answerer: Mock)
     assert [(t["question"], t["answer"]) for t in turns] == [("hi?", "Hello.")]
 
 
+def test_summary_is_written_once_and_reused(
+    client: TestClient, store: Mock, answerer: Mock
+) -> None:
+    answerer.plan.return_value = Plan(standalone_question="summary", needs_whole_video=True)
+    answerer.summarize.return_value = "Notes."
+    store.get_video.return_value = [PASSAGE]
+
+    client.post(SEARCH, json={"question": "summarise"})
+    client.post(SEARCH, json={"question": "summarise again"})
+
+    answerer.summarize.assert_called_once()
+    assert "Notes." in answerer.answer.call_args.args[1][0]["text"]
+
+    # A changed transcript needs a new summary.
+    store.get_video.return_value = [{**PASSAGE, "text": "changed"}]
+    client.post(SEARCH, json={"question": "summarise"})
+
+    assert answerer.summarize.call_count == 2
+
+
 def test_summary_reads_the_whole_video(client: TestClient, store: Mock, answerer: Mock) -> None:
     answerer.plan.return_value = Plan(standalone_question="summary", needs_whole_video=True)
     store.get_video.return_value = [PASSAGE]
+    answerer.summarize.return_value = "Notes."
 
     assert client.post(SEARCH, json={"question": "summarise"}).json()["results"] == []
     store.search.assert_not_called()
@@ -114,3 +136,45 @@ def test_model_failure_is_502_and_not_remembered(client: TestClient, answerer: M
     assert response.status_code == 502
     assert "secret" not in response.text
     assert client.get(HISTORY).json() == {"turns": []}
+
+
+def _stream(client: TestClient) -> list[dict[str, object]]:
+    response = client.post(f"{SEARCH}/stream", json={"question": "hi?"})
+    return [json.loads(line) for line in response.text.splitlines()]
+
+
+def test_streams_the_answer_and_remembers_it(client: TestClient, answerer: Mock) -> None:
+    answerer.stream.return_value = iter(["Hel", "lo."])
+
+    response = client.post(f"{SEARCH}/stream", json={"question": "hi?"})
+
+    assert "httponly" in response.headers["set-cookie"].lower()
+    assert [json.loads(line) for line in response.text.splitlines()] == [
+        {"type": "results", "results": [PASSAGE]},
+        {"type": "text", "text": "Hel"},
+        {"type": "text", "text": "lo."},
+        {"type": "done"},
+    ]
+    assert [t["answer"] for t in client.get(HISTORY).json()["turns"]] == ["Hello."]
+
+
+def test_failure_mid_stream_is_reported_and_not_remembered(
+    client: TestClient, answerer: Mock
+) -> None:
+    def broken() -> Iterator[str]:
+        yield "Hel"
+        raise AnswerError("secret")
+
+    answerer.stream.return_value = broken()
+
+    events = _stream(client)
+
+    assert events[-1]["type"] == "error"
+    assert "secret" not in str(events)
+    assert client.get(HISTORY).json() == {"turns": []}
+
+
+def test_unknown_video_fails_before_streaming(client: TestClient, store: Mock) -> None:
+    store.search.return_value = []
+
+    assert client.post(f"{SEARCH}/stream", json={"question": "hi?"}).status_code == 404

@@ -41,6 +41,10 @@ class AnswerUnavailableError(AppError):
     """No language model is configured."""
 
 
+class DeadlineError(AppError):
+    """The request ran out of time."""
+
+
 class RateLimitError(AppError):
     """The caller has sent too many requests."""
 

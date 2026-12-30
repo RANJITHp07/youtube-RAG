@@ -164,3 +164,6 @@ class DisabledAnswerer(Answerer):
 
     def plan(self, question: str, turns: Sequence[dict[str, Any]]) -> Plan:
         raise AnswerUnavailableError("GOOGLE_API_KEY is not set")
+
+    def summarize(self, passages: Sequence[dict[str, Any]]) -> str:
+        raise AnswerUnavailableError("GOOGLE_API_KEY is not set")

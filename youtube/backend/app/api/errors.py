@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from app.core.exceptions import (
     AnswerError,
     AnswerUnavailableError,
+    DeadlineError,
     EmbeddingError,
     HistoryError,
     InvalidVideoURLError,
@@ -29,6 +30,7 @@ _ERRORS: dict[type[Exception], tuple[int, str]] = {
     VectorStoreError: (503, "Storage failed. Try again shortly."),
     VideoNotIngestedError: (404, "Add this video before searching it."),
     HistoryError: (503, "Chat history failed. Try again shortly."),
+    DeadlineError: (504, "That took too long. Try again shortly."),
     RateLimitError: (429, "Too many requests. Try again later."),
     AnswerError: (502, "Couldn't get an answer. Try again shortly."),
     AnswerUnavailableError: (503, "Answering questions isn't set up yet."),

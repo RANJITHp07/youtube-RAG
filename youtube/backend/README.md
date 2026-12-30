@@ -26,8 +26,10 @@ The first run downloads the embedding model.
 
 Search uses LangChain with Gemini. Set `GOOGLE_API_KEY` in `.env`; change the model
 with `APP_LLM_MODEL`; `APP_LLM_FALLBACK_MODEL` is used when it fails or is overloaded. Without a key, search answers 503 and the rest of the API works.
-Questions about the whole video use detailed notes, written on the first such question and
-saved in the history database. The last 6 turns are given to the model, so follow-up questions work. Questions and
+Questions about the whole video use detailed notes, written in the background when the video
+is added and saved in the history database. This costs model calls for every video added.
+A search gives up after `APP_REQUEST_TIMEOUT_SECONDS` (default 60) with a 504, or an `error`
+line if already streaming. Notes still being written are finished and saved for the next try. The last 6 turns are given to the model, so follow-up questions work. Questions and
 transcript text go to Google. With LangSmith tracing on, each question is also sent to
 LangSmith; transcript text and answers are not.
 

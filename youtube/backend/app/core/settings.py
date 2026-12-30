@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     # Tried when the main model fails, for example when it is overloaded. Empty turns it off.
     llm_fallback_model: str = "gemini-3.1-flash-lite"
     llm_timeout_seconds: float = Field(default=30, gt=0)
+    # Longest a search may take, all model calls together.
+    request_timeout_seconds: float = Field(default=60, gt=0)
     # Earlier turns given to the model as memory.
     history_context_turns: int = Field(default=6, ge=1, le=50)
     # Chunks per model call when summarising. Longer videos are summarised in parts.

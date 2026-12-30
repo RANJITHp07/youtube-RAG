@@ -18,6 +18,7 @@ from app.database.chat_history import ChatHistory
 from app.database.vector_store import VectorStore
 from app.services.answering import Answerer
 from app.services.embedding import EmbeddingModel
+from app.services.summaries import Summaries
 
 
 def create_app(
@@ -43,9 +44,13 @@ def create_app(
         app.state.embedder = embedder or EmbeddingModel(
             settings.embedding_model, settings.embedding_batch_size
         )
+        app.state.summaries = Summaries(
+            app.state.history, app.state.answerer, settings.max_context_chunks
+        )
         # Load now, so the first request is not slow and a bad model stops startup.
         _ = app.state.embedder.model
         yield
+        app.state.summaries.close()
 
     app = FastAPI(title="YouTube transcript API", version="0.1.0", lifespan=lifespan)
     # Added before CORS, so CORS wraps it and browsers can read a 429.

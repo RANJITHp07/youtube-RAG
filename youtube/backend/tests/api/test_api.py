@@ -1,3 +1,4 @@
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import Mock
@@ -16,7 +17,7 @@ URL = "https://youtu.be/dQw4w9WgXcQ"
 
 @pytest.fixture
 def store() -> Mock:
-    return Mock()
+    return Mock(get_video=Mock(return_value=[{"text": "hello", "start_seconds": 0}]))
 
 
 @pytest.fixture
@@ -27,10 +28,15 @@ def fetch(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 
 @pytest.fixture
-def client(store: Mock, fetch: Mock, tmp_path: Path) -> Iterator[TestClient]:
+def answerer() -> Mock:
+    return Mock(summarize=Mock(return_value="Notes."))
+
+
+@pytest.fixture
+def client(store: Mock, answerer: Mock, fetch: Mock, tmp_path: Path) -> Iterator[TestClient]:
     embedder = Mock(embed_documents=Mock(return_value=[[1.0]]))
     with TestClient(
-        create_app(Settings(history_path=str(tmp_path / "h.sqlite3")), embedder, store)
+        create_app(Settings(history_path=str(tmp_path / "h.sqlite3")), embedder, store, answerer)
     ) as test_client:
         yield test_client
 
@@ -45,6 +51,20 @@ def test_adds_a_video(client: TestClient, store: Mock) -> None:
     assert response.status_code == 201
     assert response.json() == {"video_id": "dQw4w9WgXcQ", "chunks": 1}
     store.replace_video.assert_called_once()
+
+
+def test_adding_a_video_writes_its_summary(client: TestClient, answerer: Mock) -> None:
+    written = threading.Event()
+
+    def summarize(chunks: object) -> str:
+        written.set()
+        return "Notes."
+
+    answerer.summarize.side_effect = summarize
+
+    client.post("/api/videos", json={"url": URL})
+
+    assert written.wait(timeout=5)
 
 
 @pytest.mark.parametrize("body", [{}, {"url": ""}, {"url": "nonsense"}])

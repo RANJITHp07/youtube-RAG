@@ -1,4 +1,5 @@
 import json
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import Mock
@@ -34,6 +35,7 @@ def client(store: Mock, answerer: Mock, tmp_path: Path) -> Iterator[TestClient]:
         history_path=str(tmp_path / "history.sqlite3"),
         session_cookie_secure=False,
         search_per_minute=3,
+        request_timeout_seconds=1,
     )
     with TestClient(create_app(settings, embedder, store, answerer)) as test_client:
         yield test_client
@@ -196,3 +198,44 @@ def test_unknown_video_fails_before_streaming(client: TestClient, store: Mock) -
     store.search.return_value = []
 
     assert client.post(f"{SEARCH}/stream", json={"question": "hi?"}).status_code == 404
+
+
+def test_slow_model_is_504_and_not_remembered(client: TestClient, answerer: Mock) -> None:
+    release = threading.Event()
+    answerer.answer.side_effect = lambda *args: release.wait(timeout=5)
+
+    response = client.post(SEARCH, json={"question": "hi?"})
+    release.set()
+
+    assert response.status_code == 504
+    assert client.get(HISTORY).json() == {"turns": []}
+
+
+def test_slow_stream_ends_with_an_error(client: TestClient, answerer: Mock) -> None:
+    release = threading.Event()
+
+    def slow() -> Iterator[str]:
+        yield "Hel"
+        release.wait(timeout=5)
+
+    answerer.stream.return_value = slow()
+
+    events = _stream(client)
+    release.set()
+
+    assert [event["type"] for event in events] == ["results", "text", "error"]
+
+
+def test_slow_summary_is_finished_for_the_next_request(
+    client: TestClient, store: Mock, answerer: Mock
+) -> None:
+    release = threading.Event()
+    answerer.plan.return_value = Plan(standalone_question="summary", needs_whole_video=True)
+    answerer.summarize.side_effect = lambda chunks: release.wait(timeout=5) and "Notes."
+    store.get_video.return_value = [PASSAGE]
+
+    assert client.post(SEARCH, json={"question": "summarise"}).status_code == 504
+    release.set()
+
+    assert client.post(SEARCH, json={"question": "summarise"}).status_code == 200
+    answerer.summarize.assert_called_once()

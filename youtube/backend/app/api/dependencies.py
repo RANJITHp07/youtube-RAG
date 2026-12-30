@@ -37,6 +37,10 @@ def get_answerer(request: Request) -> Any:
     return request.app.state.answerer
 
 
+def get_summaries(request: Request) -> Any:
+    return request.app.state.summaries
+
+
 def get_session_id(
     request: Request,
     response: Response,

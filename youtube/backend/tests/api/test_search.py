@@ -18,7 +18,7 @@ PASSAGE = {"text": "hello", "start_seconds": 3, "source": "link", "score": 0.9}
 
 @pytest.fixture
 def store() -> Mock:
-    return Mock(search=Mock(return_value=[PASSAGE]))
+    return Mock(search=Mock(return_value=[PASSAGE]), keyword_search=Mock(return_value=[]))
 
 
 @pytest.fixture
@@ -126,6 +126,24 @@ def test_summary_reads_the_whole_video(client: TestClient, store: Mock, answerer
 
     assert client.post(SEARCH, json={"question": "summarise"}).json()["results"] == []
     store.search.assert_not_called()
+
+
+def test_long_video_is_summarised_in_parts(client: TestClient, store: Mock, answerer: Mock) -> None:
+    answerer.plan.return_value = Plan(standalone_question="summary", needs_whole_video=True)
+    # One more chunk than two full parts of 80.
+    chunks = [{"text": str(index), "start_seconds": index} for index in range(161)]
+    store.get_video.return_value = chunks
+    answerer.summarize.side_effect = ["first", "second", "third", "combined"]
+
+    client.post(SEARCH, json={"question": "summarise"})
+
+    assert [c.args[0] for c in answerer.summarize.call_args_list] == [
+        chunks[:80],
+        chunks[80:160],
+        chunks[160:],
+        [{"text": "first"}, {"text": "second"}, {"text": "third"}],
+    ]
+    assert "combined" in answerer.answer.call_args.args[1][0]["text"]
 
 
 def test_model_failure_is_502_and_not_remembered(client: TestClient, answerer: Mock) -> None:

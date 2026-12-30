@@ -14,10 +14,7 @@ from app.database.chat_history import ChatHistory
 from app.database.vector_store import VectorStore
 from app.services.answering import Answerer
 from app.services.embedding import EmbeddingModel
-from app.services.hybrid import hybrid_rank
-
-# More than any video has, so keyword search sees every chunk.
-_ALL_CHUNKS = 10_000
+from app.services.hybrid import CANDIDATES, hybrid_rank
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,18 +35,30 @@ class _Lookup:
     context: list[dict[str, Any]]
 
 
+def _summarize(chunks: list[dict[str, Any]], answerer: Answerer, batch_size: int) -> str:
+    """Summarise a long video in parts, then combine the notes, so nothing is skipped."""
+    if len(chunks) <= batch_size:
+        return answerer.summarize(chunks)
+    notes = [
+        {"text": answerer.summarize(chunks[start : start + batch_size])}
+        for start in range(0, len(chunks), batch_size)
+    ]
+    return answerer.summarize(notes)
+
+
 def _summary(
     video_id: str,
     chunks: list[dict[str, Any]],
     history: ChatHistory,
     answerer: Answerer,
+    batch_size: int,
 ) -> str:
     """Return the saved summary of a video, writing it on first use."""
     # Adding the video again changes the chunks, which makes the old summary unused.
     source_hash = hashlib.sha256(json.dumps(chunks, sort_keys=True).encode()).hexdigest()
     summary = history.get_summary(video_id, source_hash)
     if summary is None:
-        summary = answerer.summarize(chunks)
+        summary = _summarize(chunks, answerer, batch_size)
         history.save_summary(video_id, source_hash, summary)
     return summary
 
@@ -79,17 +88,18 @@ def _look_up(
 
     if plan.needs_whole_video:
         passages: list[dict[str, Any]] = []
-        context = store.get_video(video_id, settings.max_context_chunks)
+        context = store.get_video(video_id)
         if context:
-            summary = _summary(video_id, context, history, answerer)
+            summary = _summary(video_id, context, history, answerer, settings.max_context_chunks)
             context = [{"text": f"Notes on the whole video:\n{summary}"}]
     else:
         vector = embedder.embed_query(plan.standalone_question)
         if settings.hybrid_search:
             # The original wording is included in case the rewrite changed a name.
             query = f"{question} {plan.standalone_question}"
-            everything = store.search(video_id, vector, _ALL_CHUNKS)
-            passages = hybrid_rank(query, everything, settings.search_results)
+            keyword = store.keyword_search(video_id, query, vector, CANDIDATES)
+            semantic = store.search(video_id, vector, CANDIDATES)
+            passages = hybrid_rank(keyword, semantic, settings.search_results)
         else:
             passages = store.search(video_id, vector, settings.search_results)
         context = passages

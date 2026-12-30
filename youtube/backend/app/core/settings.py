@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     search_results: int = Field(default=4, gt=0, le=20)
     # Also match exact words, such as names and error codes.
     hybrid_search: bool = True
+    keyword_index_path: str = "data/keywords.sqlite3"
 
     # Read without the APP_ prefix, under the name Google's tools use.
     google_api_key: SecretStr | None = Field(default=None, validation_alias="GOOGLE_API_KEY")
@@ -53,7 +54,7 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = Field(default=30, gt=0)
     # Earlier turns given to the model as memory.
     history_context_turns: int = Field(default=6, ge=1, le=50)
-    # Upper bound on chunks read for whole-video questions such as summaries.
+    # Chunks per model call when summarising. Longer videos are summarised in parts.
     max_context_chunks: int = Field(default=80, gt=0)
 
     @model_validator(mode="after")

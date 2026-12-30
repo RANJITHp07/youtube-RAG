@@ -15,6 +15,7 @@ from app.database.vector_store import VectorStore
 def _settings(path: Path, model: str = "model-a") -> Settings:
     return Settings(
         chroma_path=str(path),
+        keyword_index_path=str(path / "keywords.sqlite3"),
         chroma_host=None,
         chroma_collection="transcripts",
         embedding_model=model,
@@ -23,7 +24,15 @@ def _settings(path: Path, model: str = "model-a") -> Settings:
 
 def _docs(video_id: str, *texts: str) -> list[Document]:
     return [
-        Document(page_content=text, metadata={"video_id": video_id, "chunk_index": index})
+        Document(
+            page_content=text,
+            metadata={
+                "video_id": video_id,
+                "chunk_index": index,
+                "start_seconds": index,
+                "source": "s",
+            },
+        )
         for index, text in enumerate(texts)
     ]
 
@@ -76,3 +85,22 @@ def test_wrong_vector_size_becomes_application_error(store: VectorStore) -> None
 def test_rejects_mismatched_input(store: VectorStore) -> None:
     with pytest.raises(ValueError, match="one embedding per document"):
         store.replace_video("a", _docs("a", "x"), [])
+
+
+def test_finds_a_word_that_meaning_ranks_last(store: VectorStore) -> None:
+    store.replace_video("a", _docs("a", "talk", "zyntra talk zyntra", "zyntra"), [[1.0, 0.0]] * 3)
+
+    found = store.keyword_search("a", "Zyntra?", [1.0, 0.0], 10)
+
+    assert sorted(passage["text"] for passage in found) == ["zyntra", "zyntra talk zyntra"]
+    assert found[0]["score"] == 1.0
+
+
+def test_indexes_videos_stored_without_keywords(store: VectorStore, tmp_path: Path) -> None:
+    store.replace_video("a", _docs("a", "one", "zyntra"), [[1.0, 0.0]] * 2)
+    (tmp_path / "keywords.sqlite3").unlink()
+    reopened = VectorStore.from_settings(_settings(tmp_path))
+
+    found = reopened.keyword_search("a", "zyntra", [1.0, 0.0], 10)
+
+    assert [passage["text"] for passage in found] == ["zyntra"]

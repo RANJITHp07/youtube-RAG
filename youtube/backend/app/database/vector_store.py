@@ -16,6 +16,7 @@ from langsmith import traceable
 
 from app.core.exceptions import VectorStoreError
 from app.core.settings import Settings
+from app.database.keyword_index import KeywordIndex
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +34,14 @@ def _storage_errors(action: str) -> Iterator[None]:
 class VectorStore:
     """One Chroma collection holding vectors produced by a single embedding model."""
 
-    def __init__(self, client: ClientAPI, collection_name: str, embedding_model: str) -> None:
+    def __init__(
+        self,
+        client: ClientAPI,
+        collection_name: str,
+        embedding_model: str,
+        keywords: KeywordIndex,
+    ) -> None:
+        self._keywords = keywords
         with _storage_errors("open the collection"):
             self._collection = client.get_or_create_collection(
                 name=collection_name,
@@ -69,7 +77,12 @@ class VectorStore:
                 client = chromadb.PersistentClient(
                     path=settings.chroma_path, settings=chroma_settings
                 )
-        return cls(client, settings.chroma_collection, settings.embedding_model)
+        return cls(
+            client,
+            settings.chroma_collection,
+            settings.embedding_model,
+            KeywordIndex(settings.keyword_index_path),
+        )
 
     @traceable(
         name="save_to_chroma",
@@ -100,6 +113,8 @@ class VectorStore:
         }
         beyond_new_end: Where = {"chunk_index": at_or_past_end}
         leftovers: Where = {"$and": [same_video, beyond_new_end]}
+        # Dropped first, so a failed save leaves it to be rebuilt by the next search.
+        self._keywords.remove_video(video_id)
         with _storage_errors(f"save video {video_id}"):
             for start in range(0, len(ids), self._max_batch_size):
                 batch = slice(start, start + self._max_batch_size)
@@ -111,29 +126,76 @@ class VectorStore:
                 )
             # Remove leftovers from an earlier run that produced more chunks.
             self._collection.delete(where=leftovers)
+        self._keywords.replace_video(
+            video_id, [(index, document.page_content) for index, document in enumerate(documents)]
+        )
         logger.info("Stored %d chunks for video %s", len(ids), video_id)
 
     @traceable(
         name="search_chroma",
         run_type="retriever",
         process_inputs=lambda inputs: {"video_id": inputs["video_id"], "limit": inputs["limit"]},
-        process_outputs=lambda result: {"matches": len(result["output"])},
+        process_outputs=lambda result: {"matches": len(result)},
     )
     def search(self, video_id: str, embedding: Sequence[float], limit: int) -> list[dict[str, Any]]:
         """Return the chunks of one video closest to the vector, best first."""
+        return list(self._query(video_id, embedding, limit, {"video_id": video_id}).values())
+
+    @traceable(
+        name="search_keywords",
+        run_type="retriever",
+        process_inputs=lambda inputs: {"video_id": inputs["video_id"], "limit": inputs["limit"]},
+        process_outputs=lambda result: {"matches": len(result)},
+    )
+    def keyword_search(
+        self, video_id: str, query: str, embedding: Sequence[float], limit: int
+    ) -> list[dict[str, Any]]:
+        """Return the chunks of one video that best match the words, best first.
+
+        Their ``score`` is still the similarity to the vector.
+        """
+        if not self._keywords.contains(video_id):
+            self._index_stored_video(video_id)
+        indexes: list[LiteralValue] = list(self._keywords.search(video_id, query, limit))
+        if not indexes:
+            return []
+        among: dict[WhereOperator | LogicalOperator, LiteralValue] = {"$in": indexes}  # type: ignore[dict-item]
+        where: Where = {"$and": [{"video_id": video_id}, {"chunk_index": among}]}
+        found = self._query(video_id, embedding, len(indexes), where)
+        return [found[index] for index in indexes if index in found]  # type: ignore[index]
+
+    def _index_stored_video(self, video_id: str) -> None:
+        """Index a video saved before the keyword index existed, or on another machine."""
+        with _storage_errors(f"read video {video_id}"):
+            found = self._collection.get(
+                where={"video_id": video_id}, include=["documents", "metadatas"]
+            )
+        chunks = [
+            (int(str(metadata["chunk_index"])), text)
+            for metadata, text in zip(
+                found["metadatas"] or [], found["documents"] or [], strict=True
+            )
+        ]
+        if chunks:
+            self._keywords.replace_video(video_id, chunks)
+
+    def _query(
+        self, video_id: str, embedding: Sequence[float], limit: int, where: Where
+    ) -> dict[int, dict[str, Any]]:
+        """Return matching passages by chunk index, closest first."""
         vectors: list[Sequence[float] | Sequence[int]] = [embedding]
         with _storage_errors(f"search video {video_id}"):
             found = self._collection.query(
                 query_embeddings=vectors,
                 n_results=limit,
-                where={"video_id": video_id},
+                where=where,
                 include=["documents", "metadatas", "distances"],
             )
         documents = (found["documents"] or [[]])[0]
         metadatas = (found["metadatas"] or [[]])[0]
         distances = (found["distances"] or [[]])[0]
-        return [
-            {
+        return {
+            int(str(metadata["chunk_index"])): {
                 "text": text,
                 "start_seconds": metadata["start_seconds"],
                 "source": metadata["source"],
@@ -141,10 +203,10 @@ class VectorStore:
                 "score": round(1 - distance, 4),
             }
             for text, metadata, distance in zip(documents, metadatas, distances, strict=True)
-        ]
+        }
 
-    def get_video(self, video_id: str, limit: int) -> list[dict[str, Any]]:
-        """Return chunks across a whole video in order, evenly thinned to ``limit``."""
+    def get_video(self, video_id: str) -> list[dict[str, Any]]:
+        """Return every chunk of one video, in order."""
         with _storage_errors(f"read video {video_id}"):
             found = self._collection.get(
                 where={"video_id": video_id}, include=["documents", "metadatas"]
@@ -153,8 +215,6 @@ class VectorStore:
             zip(found["metadatas"] or [], found["documents"] or [], strict=True),
             key=lambda row: int(str(row[0]["chunk_index"])),
         )
-        if len(rows) > limit:
-            rows = [rows[index * len(rows) // limit] for index in range(limit)]
         return [
             {"text": text, "start_seconds": metadata["start_seconds"]} for metadata, text in rows
         ]

@@ -31,7 +31,7 @@ saved in the history database. The last 6 turns are given to the model, so follo
 transcript text go to Google. With LangSmith tracing on, each question is also sent to
 LangSmith; transcript text and answers are not.
 
-Search matches by meaning and by exact words (BM25), merged with Reciprocal Rank Fusion,
+Search matches by meaning and by exact words (BM25, from a SQLite FTS5 index), merged with Reciprocal Rank Fusion,
 so names and error codes are found. A passage `score` is still the similarity of meaning,
 so results are not always in score order. Set `APP_HYBRID_SEARCH=false` to turn this off.
 
@@ -61,7 +61,9 @@ To see each ingest step in LangSmith, set `LANGSMITH_TRACING=true` and your
 ## Storage
 
 Chunks are kept in `data/chroma/`, relative to the directory you run from. Back it up
-to keep the data. Local files suit a single process. When several processes or
+to keep the data. The keyword index is in
+`data/keywords.sqlite3`; it can be deleted, and is rebuilt from Chroma on the next search.
+Each machine keeps its own, so after adding a video again elsewhere, delete it. Local files suit a single process. When several processes or
 machines need the data, run a Chroma server and set `APP_CHROMA_HOST`.
 
 Changing `APP_EMBEDDING_MODEL` requires a new `APP_CHROMA_COLLECTION`.
